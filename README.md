@@ -34,6 +34,27 @@ crear `~/Library/LaunchAgents/com.reconlab.server.plist` apuntando a
 `webapp/server.py` con `ProcessType: Interactive` y cargarlo con
 `launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/com.reconlab.server.plist`.
 
+## Créditos y licencias de terceros
+
+Este repositorio solo contiene código propio (servidor web + CLIs Swift).
+**No redistribuye** ninguno de los proyectos siguientes: cada uno se instala
+desde su origen y conserva su licencia:
+
+| Componente | Autor | Licencia | Uso aquí |
+|---|---|---|---|
+| [Brush](https://github.com/ArthurBrussee/brush) | Arthur Brussee | Apache 2.0 | entrenamiento y visor de gaussian splatting |
+| [SHARP](https://github.com/apple/ml-sharp) (código) | Apple Inc. | Apple Sample Code License | splat monofoto |
+| [SHARP](https://github.com/apple/ml-sharp) (pesos del modelo) | Apple Inc. | **Apple ML Research Model License — solo investigación, no uso comercial** | descargados en el primer uso |
+| [COLMAP](https://colmap.github.io/) | Schönberger et al. | BSD | cálculo de poses de cámara |
+| [ffmpeg](https://ffmpeg.org/) | FFmpeg team | LGPL/GPL | vídeo → fotogramas |
+| Object Capture / RealityKit y ModelIO | Apple Inc. | frameworks del sistema macOS | fotogrametría y conversión USDZ |
+| [three.js](https://threejs.org/) | mrdoob et al. | MIT | visor de mallas (CDN) |
+| [gaussian-splats-3d](https://github.com/mkkellogg/GaussianSplats3D) | Mark Kellogg | MIT | visor de splats (CDN) |
+
+Los datasets de demo (Apple Rock36, AliceVision monstree/buddha, Agisoft
+Witcher, MipNeRF-360) se descargan de sus fuentes originales y son para
+uso de prueba/investigación según los términos de cada autor.
+
 ## 🌐 Web local (la forma fácil)
 
 ```bash
