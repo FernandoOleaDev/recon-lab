@@ -1,0 +1,1257 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>RECON·LAB — reconstrucción 3D local</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Chakra+Petch:wght@400;600;700&family=IBM+Plex+Mono:ital,wght@0,400;0,500;1,400&display=swap" rel="stylesheet">
+<script type="importmap">
+{"imports":{
+  "three":"https://cdn.jsdelivr.net/npm/three@0.169.0/build/three.module.js",
+  "three/addons/":"https://cdn.jsdelivr.net/npm/three@0.169.0/examples/jsm/",
+  "@mkkellogg/gaussian-splats-3d":"https://cdn.jsdelivr.net/npm/@mkkellogg/gaussian-splats-3d@0.4.7/build/gaussian-splats-3d.module.min.js"
+}}
+</script>
+<style>
+:root{
+  --bg:#0a0d10; --panel:#10151a; --panel2:#151c23; --line:#1f2932;
+  --ink:#c8d4dc; --dim:#5d6f7c; --faint:#38464f;
+  --amber:#ffb454; --amber-dim:#8a5f2a;
+  --green:#7dd87d; --red:#ff6d6d; --cyan:#6ecbdc;
+  --mono:"IBM Plex Mono",ui-monospace,SFMono-Regular,Menlo,monospace;
+  --disp:"Chakra Petch",var(--mono);
+}
+*{box-sizing:border-box;margin:0;padding:0}
+html,body{height:100%}
+body{
+  background:var(--bg); color:var(--ink); font-family:var(--mono);
+  font-size:13px; line-height:1.5; overflow:hidden;
+}
+body::before{
+  content:""; position:fixed; inset:0; pointer-events:none; z-index:0;
+  background-image:
+    linear-gradient(rgba(110,203,220,.035) 1px,transparent 1px),
+    linear-gradient(90deg,rgba(110,203,220,.035) 1px,transparent 1px);
+  background-size:36px 36px;
+}
+body::after{
+  content:""; position:fixed; inset:0; pointer-events:none; z-index:0;
+  background:radial-gradient(ellipse at 50% 0%,transparent 55%,rgba(0,0,0,.5));
+}
+#app{position:relative; z-index:1; display:flex; flex-direction:column; height:100%}
+
+/* ---------- header ---------- */
+header{
+  display:flex; align-items:center; gap:20px;
+  padding:14px 22px; border-bottom:1px solid var(--line);
+  background:linear-gradient(180deg,#0d1116,#0a0d10);
+  animation:drop .5s cubic-bezier(.2,.8,.2,1) both;
+}
+.logo{font-family:var(--disp); font-weight:700; font-size:19px; letter-spacing:.14em; color:#fff; cursor:default}
+.logo b{color:var(--amber)}
+.logo small{display:block; font-size:9px; letter-spacing:.32em; color:var(--dim); font-weight:400}
+.sysbar{display:flex; gap:14px; margin-left:auto; align-items:center}
+.meter{display:flex; flex-direction:column; gap:2px; min-width:86px}
+.meter .mlabel{font-size:9px; letter-spacing:.14em; text-transform:uppercase; color:var(--dim);
+  display:flex; justify-content:space-between}
+.meter .mlabel b{color:var(--ink); font-weight:500}
+.meter .mtrack{height:3px; background:var(--line); border-radius:2px; overflow:hidden}
+.meter .mtrack i{display:block; height:100%; background:var(--green); transition:width .6s, background .6s}
+.meter.warn .mtrack i{background:var(--amber)}
+.meter.crit .mtrack i{background:var(--red)}
+.tools{display:flex; gap:10px; align-items:center}
+.chip{
+  display:flex; align-items:center; gap:7px; padding:4px 11px;
+  border:1px solid var(--line); border-radius:2px; font-size:10.5px;
+  letter-spacing:.08em; text-transform:uppercase; color:var(--dim);
+  background:var(--panel);
+}
+.chip .dot{width:7px; height:7px; border-radius:50%; background:var(--faint)}
+.chip.on{color:var(--ink)}
+.chip.on .dot{background:var(--green); box-shadow:0 0 8px var(--green)}
+.chip.off .dot{background:var(--red)}
+.helpbtn{
+  font-family:var(--disp); font-weight:700; width:30px; height:30px; border-radius:2px;
+  border:1px solid var(--amber-dim); background:transparent; color:var(--amber);
+  cursor:pointer; font-size:15px; transition:all .15s;
+}
+.helpbtn:hover{background:var(--amber); color:#141414}
+
+/* ---------- layout ---------- */
+main{flex:1; display:grid; grid-template-columns:280px 1fr; min-height:0}
+aside{
+  border-right:1px solid var(--line); background:rgba(13,17,22,.7);
+  display:flex; flex-direction:column; min-height:0; animation:fade .6s .1s both;
+}
+.side-head{
+  padding:14px 16px 10px; font-family:var(--disp); font-size:11px;
+  letter-spacing:.28em; color:var(--dim); text-transform:uppercase;
+}
+.demos{display:flex; flex-direction:column; gap:6px; padding:0 12px 14px}
+.preset{
+  text-align:left; padding:9px 12px; font-size:11.5px; letter-spacing:.06em;
+  border:1px solid var(--line); background:var(--panel); color:var(--cyan);
+  display:flex; flex-direction:column; gap:1px;
+}
+.preset small{font-family:var(--mono); font-size:9.5px; color:var(--dim); text-transform:none; letter-spacing:0}
+.preset:hover:not(:disabled){background:var(--panel2); border-color:var(--cyan); color:var(--cyan); box-shadow:none}
+.preset:disabled{opacity:.5}
+.newproj{display:flex; gap:6px; padding:0 12px 12px}
+.newproj input{
+  flex:1; background:var(--panel2); border:1px solid var(--line); color:var(--ink);
+  font-family:var(--mono); font-size:12px; padding:7px 10px; border-radius:2px; outline:none;
+}
+.newproj input:focus{border-color:var(--amber-dim)}
+.projlist{flex:1; overflow-y:auto; padding:0 12px 12px; display:flex; flex-direction:column; gap:8px}
+.proj{
+  border:1px solid var(--line); border-left:3px solid var(--faint);
+  background:var(--panel); padding:10px 12px; cursor:pointer; border-radius:2px;
+  transition:border-color .15s, background .15s, transform .15s;
+}
+.proj:hover{background:var(--panel2); transform:translateX(2px)}
+.proj.sel{border-left-color:var(--amber); background:var(--panel2)}
+.proj .pname{font-family:var(--disp); font-weight:600; font-size:13.5px; color:#e8eef2}
+.proj .pmeta{font-size:10.5px; color:var(--dim); margin-top:2px}
+.proj .demo{color:var(--cyan); font-size:9px; letter-spacing:.15em; text-transform:uppercase}
+.proj.drag{border-color:var(--amber); border-style:dashed; background:#1a1508}
+
+/* ---------- panel principal ---------- */
+section{display:flex; flex-direction:column; min-height:0; overflow-y:auto}
+.empty{margin:auto; text-align:center; color:var(--dim); animation:fade .8s .2s both}
+.empty .big{font-family:var(--disp); font-size:26px; letter-spacing:.1em; color:var(--faint)}
+.wrap{padding:22px 26px; display:flex; flex-direction:column; gap:18px; animation:fade .4s both}
+.ptitle{font-family:var(--disp); font-size:24px; font-weight:700; letter-spacing:.06em; color:#fff}
+.ptitle small{font-size:11px; color:var(--dim); letter-spacing:.2em; display:block; margin-top:-2px}
+
+.drop{
+  border:1.5px dashed var(--faint); border-radius:3px; padding:22px;
+  text-align:center; color:var(--dim); cursor:pointer;
+  transition:border-color .15s, background .15s, color .15s;
+}
+.drop:hover,.drop.over{border-color:var(--amber); color:var(--amber); background:rgba(255,180,84,.04)}
+.drop b{color:inherit}
+.drop .cnt{font-family:var(--disp); font-size:30px; font-weight:700; color:var(--ink); display:block}
+.drop .prog{color:var(--cyan)}
+.vidbox{
+  border:1px solid var(--line); background:var(--panel); border-radius:3px;
+  padding:12px 14px; display:flex; flex-direction:column; gap:8px;
+}
+.vidbox .vlab{font-family:var(--disp); font-size:11px; letter-spacing:.2em;
+  text-transform:uppercase; color:var(--amber)}
+.vidrow{display:flex; align-items:center; gap:8px; font-size:12px}
+.vidrow .vname{color:#dfe8ee; font-size:12px; overflow:hidden; text-overflow:ellipsis;
+  white-space:nowrap; max-width:280px}
+
+.runners{display:grid; grid-template-columns:repeat(auto-fit,minmax(300px,1fr)); gap:14px}
+.runner{
+  border:1px solid var(--line); background:var(--panel); border-radius:3px;
+  padding:16px; display:flex; flex-direction:column; gap:10px; position:relative; overflow:hidden;
+}
+.runner::before{
+  content:attr(data-num); position:absolute; right:10px; top:4px;
+  font-family:var(--disp); font-size:44px; font-weight:700; color:rgba(255,255,255,.04);
+}
+.runner h3{font-family:var(--disp); font-size:14px; letter-spacing:.1em; color:var(--amber); text-transform:uppercase}
+.runner p{color:var(--dim); font-size:11.5px}
+.row{display:flex; gap:8px; align-items:center; flex-wrap:wrap}
+select,input[type=number]{
+  background:var(--panel2); border:1px solid var(--line); color:var(--ink);
+  font-family:var(--mono); font-size:12px; padding:6px 8px; border-radius:2px; outline:none;
+}
+select:focus,input[type=number]:focus{border-color:var(--amber-dim)}
+button{
+  font-family:var(--disp); font-weight:600; font-size:12px; letter-spacing:.14em;
+  text-transform:uppercase; cursor:pointer; border-radius:2px;
+  padding:8px 16px; border:1px solid var(--amber-dim);
+  background:linear-gradient(180deg,rgba(255,180,84,.16),rgba(255,180,84,.05));
+  color:var(--amber); transition:all .15s;
+}
+button:hover:not(:disabled){background:var(--amber); color:#141414; box-shadow:0 0 18px rgba(255,180,84,.35)}
+button:disabled{opacity:.35; cursor:not-allowed}
+button.ghost{border-color:var(--line); background:transparent; color:var(--dim); padding:5px 10px; font-size:10.5px}
+button.ghost:hover{border-color:var(--cyan); color:var(--cyan); background:transparent; box-shadow:none}
+button.view3d{border-color:var(--cyan); color:var(--cyan); padding:5px 10px; font-size:10.5px; background:rgba(110,203,220,.06)}
+button.view3d:hover{background:var(--cyan); color:#0a0d10; box-shadow:0 0 14px rgba(110,203,220,.35)}
+.warn{color:var(--red); font-size:11px}
+.sharpthumb{
+  width:84px; height:84px; object-fit:cover; border:1px solid var(--line);
+  border-radius:2px; cursor:pointer; transition:border-color .15s;
+}
+.sharpthumb:hover{border-color:var(--cyan)}
+
+.jobs{display:flex; flex-direction:column; gap:10px}
+.job{border:1px solid var(--line); background:var(--panel); border-radius:3px; padding:12px 14px}
+.job .jhead{display:flex; align-items:center; gap:10px; flex-wrap:wrap}
+.job .jtitle{font-family:var(--disp); font-weight:600; font-size:13px; color:#e8eef2}
+.status{font-size:10px; letter-spacing:.14em; text-transform:uppercase; padding:2px 8px; border-radius:2px}
+.status.running{color:var(--cyan); border:1px solid var(--cyan); animation:blink 1.4s infinite}
+.status.done{color:var(--green); border:1px solid var(--green)}
+.status.error{color:var(--red); border:1px solid var(--red)}
+.status.stopped{color:var(--dim); border:1px solid var(--dim)}
+.stage{color:var(--dim); font-size:11px}
+.bar{height:3px; background:var(--line); border-radius:2px; margin-top:8px; overflow:hidden}
+.bar i{display:block; height:100%; background:linear-gradient(90deg,var(--amber-dim),var(--amber)); transition:width .5s}
+.bar.indet i{width:30%!important; animation:slide 1.2s linear infinite}
+.console{
+  margin-top:8px; background:#07090b; border:1px solid var(--line); border-radius:2px;
+  padding:8px 10px; max-height:150px; overflow-y:auto;
+  font-size:10.5px; color:#8aa0ad; white-space:pre-wrap; word-break:break-all;
+}
+.console .last{color:var(--cyan)}
+
+.results{display:flex; flex-direction:column; gap:6px}
+.res{
+  display:flex; align-items:center; gap:10px; border:1px solid var(--line);
+  background:var(--panel); padding:8px 12px; border-radius:2px;
+}
+.res .kind{
+  font-family:var(--disp); font-weight:700; font-size:10px; letter-spacing:.1em;
+  padding:3px 7px; border:1px solid var(--faint); color:var(--cyan); border-radius:2px;
+}
+.res .rname{flex:1; color:#dfe8ee; overflow:hidden; text-overflow:ellipsis; white-space:nowrap}
+.res .rsize{color:var(--dim); font-size:11px}
+h2.sec{
+  font-family:var(--disp); font-size:11px; letter-spacing:.28em; color:var(--dim);
+  text-transform:uppercase; border-bottom:1px solid var(--line); padding-bottom:6px;
+}
+
+/* ---------- visor 3D ---------- */
+#viewer{
+  position:fixed; inset:0; z-index:50; background:rgba(5,7,9,.96);
+  display:none; flex-direction:column;
+}
+#viewer.open{display:flex}
+#viewer .vhead{
+  display:flex; align-items:center; gap:14px; padding:12px 20px;
+  border-bottom:1px solid var(--line);
+}
+#viewer .vtitle{font-family:var(--disp); font-weight:600; font-size:15px; color:#fff; flex:1;
+  overflow:hidden; text-overflow:ellipsis; white-space:nowrap}
+#viewer .vhint{color:var(--dim); font-size:10.5px}
+#vmodes{display:flex}
+.vmode.on{border-color:var(--cyan); color:var(--cyan); background:rgba(110,203,220,.08)}
+.vtools{
+  display:flex; align-items:center; gap:12px; padding:8px 20px;
+  border-bottom:1px solid var(--line); background:rgba(13,17,22,.85);
+  font-size:11px; flex-wrap:wrap;
+}
+.vtools .vlabel{font-family:var(--disp); font-size:10px; letter-spacing:.2em;
+  text-transform:uppercase; color:var(--dim)}
+.vtools label{display:flex; align-items:center; gap:5px; color:var(--dim); font-size:11px}
+.vtools label b{color:var(--cyan); font-size:10.5px; min-width:36px; font-weight:500}
+.vtools input[type=range]{width:110px; accent-color:var(--amber)}
+#vstage{flex:1; position:relative; min-height:0}
+#vstage canvas{display:block; outline:none}
+#vmsg{
+  position:absolute; inset:0; display:flex; align-items:center; justify-content:center;
+  color:var(--cyan); font-family:var(--disp); letter-spacing:.2em; font-size:13px;
+  text-transform:uppercase; pointer-events:none; text-align:center; padding:20px;
+}
+#vmsg.err{color:var(--red)}
+#vmsg:empty{display:none}
+
+/* ---------- galería ---------- */
+#gallery{
+  position:fixed; inset:0; z-index:55; background:rgba(5,7,9,.97);
+  display:none; flex-direction:column;
+}
+#gallery.open{display:flex}
+#gallery .ghead{
+  display:flex; align-items:center; gap:14px; padding:12px 20px;
+  border-bottom:1px solid var(--line);
+}
+.ggrid{
+  flex:1; overflow-y:auto; padding:16px 20px;
+  display:grid; grid-template-columns:repeat(auto-fill,minmax(150px,1fr)); gap:10px;
+}
+.ggrid figure{
+  border:1px solid var(--line); border-radius:2px; overflow:hidden; cursor:zoom-in;
+  background:var(--panel); transition:border-color .15s, transform .15s;
+}
+.ggrid figure:hover{border-color:var(--cyan); transform:scale(1.02)}
+.ggrid img{width:100%; aspect-ratio:1; object-fit:cover; display:block; background:#07090b}
+.ggrid figcaption{
+  font-size:9px; color:var(--dim); padding:3px 6px;
+  overflow:hidden; text-overflow:ellipsis; white-space:nowrap;
+}
+#gbig{
+  position:fixed; inset:0; z-index:56; background:rgba(3,4,5,.94);
+  display:none; align-items:center; justify-content:center; cursor:zoom-out;
+}
+#gbig.open{display:flex}
+#gbig img{max-width:94vw; max-height:94vh; border:1px solid var(--line)}
+
+/* ---------- ayuda ---------- */
+#help{
+  position:fixed; inset:0; z-index:60; background:rgba(5,7,9,.97);
+  display:none; overflow-y:auto;
+}
+#help.open{display:block}
+.help-in{max-width:860px; margin:0 auto; padding:40px 28px 80px; animation:fade .3s both}
+.help-in h1{font-family:var(--disp); font-size:26px; letter-spacing:.1em; color:#fff; margin-bottom:4px}
+.help-in h1 b{color:var(--amber)}
+.help-in .sub{color:var(--dim); margin-bottom:28px}
+.hcard{
+  border:1px solid var(--line); background:var(--panel); border-radius:3px;
+  padding:18px 20px; margin-bottom:16px;
+}
+.hcard h2{font-family:var(--disp); font-size:14px; letter-spacing:.14em; color:var(--amber);
+  text-transform:uppercase; margin-bottom:10px}
+.hcard h3{font-family:var(--disp); font-size:12.5px; color:var(--cyan); margin:12px 0 4px}
+.hcard p,.hcard li{color:var(--ink); font-size:12.5px; margin-bottom:6px}
+.hcard ul,.hcard ol{padding-left:20px}
+.hcard code{background:#07090b; border:1px solid var(--line); padding:1px 6px; border-radius:2px;
+  color:var(--cyan); font-size:11.5px}
+.hcard .muted{color:var(--dim)}
+.hcard table{width:100%; border-collapse:collapse; font-size:12px; margin:8px 0}
+.hcard th,.hcard td{border:1px solid var(--line); padding:6px 10px; text-align:left}
+.hcard th{color:var(--amber); font-family:var(--disp); font-size:11px; letter-spacing:.1em}
+.hclose{position:sticky; top:16px; float:right}
+
+@keyframes fade{from{opacity:0; transform:translateY(6px)} to{opacity:1; transform:none}}
+@keyframes drop{from{opacity:0; transform:translateY(-10px)} to{opacity:1; transform:none}}
+@keyframes blink{50%{opacity:.45}}
+@keyframes slide{from{transform:translateX(-110%)} to{transform:translateX(400%)}}
+::-webkit-scrollbar{width:9px}
+::-webkit-scrollbar-thumb{background:var(--line); border-radius:4px}
+::-webkit-scrollbar-track{background:transparent}
+</style>
+</head>
+<body>
+<div id="app">
+<header>
+  <div class="logo">RECON<b>·</b>LAB<small>reconstrucción 3d local — m4 pro</small></div>
+  <div class="sysbar" id="sysbar"></div>
+  <div class="tools" id="tools"></div>
+  <button class="helpbtn" onclick="toggleHelp(true)" title="Ayuda">?</button>
+</header>
+<main>
+  <aside>
+    <div class="side-head">Demos · presets</div>
+    <div class="demos">
+      <button class="preset" onclick="loadDemo('objeto')">◈ objeto — roca <small>36 fotos de Apple</small></button>
+      <button class="preset" onclick="loadDemo('peluche')">◈ juguete — peluche <small>41 fotos AliceVision</small></button>
+      <button class="preset" onclick="loadDemo('figura')">◈ figura — witcher <small>80 fotos Agisoft (plato giratorio)</small></button>
+      <button class="preset" onclick="loadDemo('buda')">◈ estatua — buda <small>68 fotos AliceVision</small></button>
+      <button class="preset" onclick="loadDemo('habitacion')">◈ habitación — sala <small>311 fotos MipNeRF-360</small></button>
+      <button class="preset" onclick="loadDemo('cocina')">◈ habitación — cocina <small>279 fotos MipNeRF-360</small></button>
+      <button class="preset" onclick="loadDemo('encimera')">◈ habitación — encimera <small>240 fotos MipNeRF-360</small></button>
+    </div>
+    <div class="side-head">Proyectos</div>
+    <div class="newproj">
+      <input id="npName" placeholder="nuevo proyecto…" spellcheck="false">
+      <button class="ghost" onclick="createProject()">+ crear</button>
+    </div>
+    <div class="projlist" id="projlist"></div>
+  </aside>
+  <section id="panel"></section>
+</main>
+</div>
+
+<!-- visor 3D -->
+<div id="viewer">
+  <div class="vhead">
+    <span class="vtitle" id="vtitle"></span>
+    <div id="vmodes" style="display:none; gap:4px">
+      <button class="ghost vmode on" data-mode="tex" onclick="Viewer3D.setMode('tex')">textura</button>
+      <button class="ghost vmode" data-mode="clay" onclick="Viewer3D.setMode('clay')">sin textura</button>
+      <button class="ghost vmode" data-mode="wire" onclick="Viewer3D.setMode('wire')">wireframe</button>
+    </div>
+    <span class="vhint">clic izq = orbitar · rueda = zoom · <b style="color:var(--amber)">clic dcho + WASD = volar</b> (Q/E baja/sube · Shift turbo) · ESC = cerrar</span>
+    <button class="ghost" onclick="Viewer3D.close()">✕ cerrar</button>
+  </div>
+  <div class="vtools" id="vtools">
+    <span class="vlabel">inclinación</span>
+    <label>X <input type="range" id="rotX" min="-180" max="180" step="1" value="0"><b id="rotXv">0°</b></label>
+    <label>Y <input type="range" id="rotY" min="-180" max="180" step="1" value="0"><b id="rotYv">0°</b></label>
+    <label>Z <input type="range" id="rotZ" min="-180" max="180" step="1" value="0"><b id="rotZv">0°</b></label>
+    <button class="ghost" onclick="Viewer3D.level()">nivelar</button>
+    <span id="savedTag" class="vlabel" style="color:var(--green); opacity:0; transition:opacity .3s">guardado ✓</span>
+  </div>
+  <div id="vstage"><div id="vmsg"></div></div>
+</div>
+
+<!-- galería -->
+<div id="gallery">
+  <div class="ghead">
+    <span class="vtitle" id="gtitle"></span>
+    <button class="ghost" onclick="closeGallery()">✕ cerrar (ESC)</button>
+  </div>
+  <div class="ggrid" id="ggrid"></div>
+  <div id="gbig" onclick="this.classList.remove('open')"><img id="gbigimg" alt=""></div>
+</div>
+
+<!-- ayuda -->
+<div id="help">
+  <div class="help-in">
+    <button class="ghost hclose" onclick="toggleHelp(false)">✕ cerrar (ESC)</button>
+    <h1>RECON<b>·</b>LAB — Guía</h1>
+    <p class="sub">Reconstrucción 3D a partir de tus fotos, todo en local en este Mac.</p>
+
+    <div class="hcard">
+      <h2>¿Qué hace esta web?</h2>
+      <p>Convierte fotos en modelos 3D usando tres motores distintos:</p>
+      <table>
+        <tr><th></th><th>Object Capture</th><th>Brush</th><th>SHARP</th></tr>
+        <tr><td><b>Entrada</b></td><td>20–200 fotos del objeto</td><td>40–300 fotos de la escena</td><td><b>1 sola foto</b></td></tr>
+        <tr><td><b>Qué produce</b></td><td>Malla texturizada (<code>.usdz</code>/<code>.obj</code>)</td><td>Gaussian Splatting (<code>.ply</code>)</td><td>Gaussian Splatting (<code>.ply</code>)</td></tr>
+        <tr><td><b>Ideal para</b></td><td>Objetos (Blender, motores, AR)</td><td>Habitaciones y escenas 360°</td><td>Dar profundidad 3D a una foto suelta</td></tr>
+        <tr><td><b>Motor</b></td><td>Fotogrametría de Apple (RealityKit)</td><td>COLMAP + entrenamiento Metal</td><td>IA de Apple (red neuronal, PyTorch/MPS)</td></tr>
+        <tr><td><b>Tiempo típico</b></td><td>1–10 min según detalle</td><td>5–40 min según pasos</td><td>segundos</td></tr>
+        <tr><td><b>Fidelidad</b></td><td>Mide de verdad</td><td>Mide de verdad</td><td><b>Estima con IA</b>: lo no visto se inventa — no es 360°</td></tr>
+      </table>
+    </div>
+
+    <div class="hcard">
+      <h2>Flujo de trabajo</h2>
+      <ol>
+        <li>Crea un <b>proyecto</b> en la barra lateral (o usa uno de los <b>demo</b> ya cargados).</li>
+        <li><b>Arrastra tus fotos</b> a la zona de subida (o haz clic para elegirlas). Acepta JPG, PNG, HEIC, TIFF…</li>
+        <li>Pulsa <b>▶ Generar</b> (Object Capture) o <b>▶ Entrenar</b> (Brush). Puedes ver el progreso y el log en vivo.</li>
+        <li>Cuando termine, el modelo aparece en <b>Modelos generados</b>: míralo con <b>ver 3D</b> (visor integrado), <b>vista previa</b> (QuickLook de macOS), <b>abrir en brush</b> (visor nativo de splats) o <b>finder</b>.</li>
+      </ol>
+      <p class="muted">Todo queda en <code>captures/&lt;proyecto&gt;/</code>: fotos en <code>photos/</code>, modelos en <code>output/</code>.</p>
+    </div>
+
+    <div class="hcard">
+      <h2>Cómo hacer buenas fotos</h2>
+      <h3>Objetos (Object Capture)</h3>
+      <ul>
+        <li>30–100+ fotos <b>rodeando el objeto</b>, a varias alturas, con ~70% de solapamiento entre fotos.</li>
+        <li>Luz difusa y uniforme. Evita reflejos, transparencias y superficies muy brillantes u oscuras.</li>
+        <li>El objeto quieto y la cámara se mueve (no al revés). Un fondo con textura ayuda.</li>
+      </ul>
+      <h3>Habitaciones y escenas (Brush)</h3>
+      <ul>
+        <li>Recorre la habitación despacio haciendo fotos (o graba vídeo y extrae fotogramas): 100–300 fotos.</li>
+        <li>Mucho solapamiento y evita giros bruscos: cada foto debe compartir gran parte de la vista con la anterior.</li>
+        <li>Evita zonas sin textura (paredes lisas enormes), espejos y ventanas con contraluz.</li>
+      </ul>
+    </div>
+
+    <div class="hcard">
+      <h2>Opciones de Object Capture (todas)</h2>
+      <h3>Nivel de detalle</h3>
+      <table>
+        <tr><th>Nivel</th><th>Qué hace</th></tr>
+        <tr><td><code>preview</code></td><td>Prueba rápida (~1 min). Malla basta, textura pequeña. Para validar el set de fotos.</td></tr>
+        <tr><td><code>reduced</code></td><td>Optimizado para web/AR móvil: pocos polígonos, texturas ligeras.</td></tr>
+        <tr><td><code>medium</code></td><td>Equilibrio general. Bueno para apps interactivas.</td></tr>
+        <tr><td><code>full</code></td><td>Máxima calidad "lista para usar": difusa + normales + AO. Para render de calidad.</td></tr>
+        <tr><td><code>raw</code></td><td>Máxima geometría, textura sin hornear. Para retopología/postproceso en Blender/ZBrush.</td></tr>
+        <tr><td><code>custom…</code></td><td>Tú decides (ver abajo): polígonos, resolución y mapas de textura.</td></tr>
+      </table>
+      <h3>Orden de las fotos (<code>sampleOrdering</code>)</h3>
+      <p><b>desordenadas</b> (por defecto): el motor compara todo con todo. <b>en secuencia</b>: le dices que las fotos van en orden de captura (vídeo a fotogramas, plato giratorio, pasada continua) — acelera el emparejamiento porque busca vecinos consecutivos.</p>
+      <h3>Sensibilidad (<code>featureSensitivity</code>)</h3>
+      <p><b>normal</b>: para objetos con textura visible. <b>alta</b>: extrae puntos característicos con más agresividad — la opción cuando un objeto liso, uniforme o poco texturizado falla o sale deforme. Cuesta bastante más tiempo.</p>
+      <h3>Máscara de objeto (<code>isObjectMaskingEnabled</code>)</h3>
+      <p><b>enmascarar fondo</b> (por defecto): el motor recorta automáticamente el objeto e ignora el fondo — clave para plato giratorio con fondo liso. <b>sin máscara</b>: reconstruye todo lo que ve; útil para escenas, áreas o cuando la máscara automática recorta mal el objeto.</p>
+      <h3>Detalle custom (macOS 14+, <code>customDetailSpecification</code>)</h3>
+      <ul>
+        <li><b>máx. polígonos</b>: límite duro de triángulos (p. ej. 25000 para un asset de juego; vacío = sin límite).</li>
+        <li><b>tamaño de textura</b>: resolución máxima de los mapas — 1K/2K/4K/8K/16K.</li>
+        <li><b>mapas</b>: cuáles generar — difusa (color), normales (relieve fino), rugosidad, desplazamiento y oclusión ambiental (AO). Menos mapas = archivo más ligero y proceso más rápido.</li>
+      </ul>
+      <h3>Lo que existe en la API pero no está cableado aquí</h3>
+      <p class="muted">Peticiones alternativas a la malla: <code>.pointCloud</code> (nube de puntos en memoria), <code>.poses</code> (solo posiciones de cámara), <code>.bounds</code> (caja del objeto) y <code>.modelEntity</code> (entidad RealityKit en memoria) — devuelven datos a una app, no archivos, por eso no aparecen como botones. Y por muestra individual (<code>PhotogrammetrySample</code>) se pueden aportar mapas de profundidad, vector de gravedad y máscaras hechas a mano — las fotos HEIC de iPhone ya incluyen profundidad y el motor la usa solo.</p>
+
+      <h2 style="margin-top:16px">Opciones de Brush</h2>
+      <p><b>Pasos</b>: 1000–2000 = prueba rápida · 7000 = vista previa decente · <b>30000 = calidad estándar</b> (el default del paper original de Gaussian Splatting). Más pasos = más nitidez y más tiempo. El pipeline convierte HEIC→JPG y calcula las poses con COLMAP automáticamente antes de entrenar (las demos de habitación traen poses precalculadas y saltan ese paso).</p>
+    </div>
+
+    <div class="hcard">
+      <h2>El visor 3D</h2>
+      <ul>
+        <li><b>Mallas</b> (<code>.obj</code>, <code>.usdz</code>): los USDZ se convierten automáticamente para el navegador; la textura completa se ve mejor con <b>vista previa</b> (QuickLook).</li>
+        <li><b>Splats</b> (<code>.ply</code>): se renderizan como Gaussian Splatting real en el navegador. Para máxima calidad usa <b>abrir en brush</b>.</li>
+        <li><b>Órbita</b>: arrastrar con clic izquierdo = orbitar · rueda = zoom.</li>
+        <li><b>Vuelo (estilo Unity)</b>: mantén el <b>botón derecho</b> y muévete con <code>WASD</code>, baja/sube con <code>Q</code>/<code>E</code>, <code>Shift</code> = turbo. El ratón mira mientras vuelas.</li>
+        <li>ESC = cerrar (si estás volando, la primera pulsación solo suelta el ratón).</li>
+        <li><b>Enderezar el modelo</b>: sliders de inclinación X/Y/Z en la barra del visor (los splats de COLMAP suelen salir torcidos) y botón <i>nivelar</i> para resetear. Los grados se <b>guardan automáticamente por modelo</b> ("guardado ✓") y se restauran al reabrirlo.</li>
+      </ul>
+
+      <h2 style="margin-top:16px">Trabajos y galería</h2>
+      <ul>
+        <li>Los trabajos se numeran <b>#1, #2, #3…</b> y cada modelo generado lleva un chip <b>#N</b> que salta al trabajo que lo creó.</li>
+        <li>Puedes lanzar <b>Object Capture y Brush en paralelo</b> en el mismo proyecto.</li>
+        <li>Todo trabajo en curso tiene botón <b>■ detener</b>.</li>
+        <li><b>🖼 galería</b>: miniaturas de todas las fotos del proyecto (demo o subidas); clic = ampliar.</li>
+      </ul>
+    </div>
+
+    <div class="hcard">
+      <h2>Demos (botones de preset)</h2>
+      <p>En la barra lateral tienes dos presets que crean un proyecto ya cargado de fotos:</p>
+      <p><b>◈ objeto — roca</b>: 36 fotos oficiales de Apple de una roca. Prueba perfecta para Object Capture (y válida para Brush).</p>
+      <p><b>◈ juguete — peluche</b>: 41 fotos del peluche "monstree" (dataset oficial de AliceVision/Meshroom).</p>
+      <p><b>◈ figura — witcher</b>: 80 fotos de una figura de The Witcher en plato giratorio con fondo neutro (muestra de Agisoft). Ideal para Object Capture; para Brush/COLMAP los platos giratorios son terreno difícil.</p>
+      <p><b>◈ habitación</b>: 311 fotos de una sala (escena "room" de MipNeRF-360, el benchmark estándar de campos de radiancia). Incluye poses de cámara precalculadas, así que Brush se salta el paso de COLMAP y entrena directamente.</p>
+      <p class="muted">Nota: Object Capture está pensado para objetos; con habitaciones completas puede dar resultados parciales o fallar. Para habitaciones, Brush es el camino.</p>
+    </div>
+
+    <div class="hcard">
+      <h2>Problemas comunes</h2>
+      <ul>
+        <li><b>«COLMAP no disponible»</b>: instálalo con <code>brew install colmap</code>.</li>
+        <li><b>Brush falla en COLMAP</b>: pocas fotos o poco solapamiento — haz más fotos con más solape.</li>
+        <li><b>Object Capture da error</b>: revisa que la carpeta tenga solo fotos válidas del mismo objeto.</li>
+        <li><b>El servidor no responde</b>: arráncalo con <code>python3 webapp/server.py</code> desde la carpeta del proyecto.</li>
+      </ul>
+    </div>
+  </div>
+</div>
+
+<script>
+let state = {projects:[], jobs:[], tools:{}};
+let sel = null;
+let uploading = null;
+let sharpPick = {};        // proyecto -> foto elegida para SHARP
+let galleryPicking = false; // la galería está en modo "elegir foto"
+const sharpSel = p => sharpPick[p.name] && p.photos.includes(sharpPick[p.name])
+  ? sharpPick[p.name] : p.photos[0];
+let lastPanelKey = '', lastProjKey = '', lastToolsKey = '';
+
+const $ = q => document.querySelector(q);
+const fmtSize = n => n > 1e6 ? (n/1e6).toFixed(1)+' MB' : Math.round(n/1e3)+' KB';
+const api = (path, opts) => fetch(path, opts).then(r => r.json());
+
+async function refresh(){
+  try{ state = await api('/api/state'); }catch(e){ return; }
+  renderSys(); renderTools(); renderProjects(); renderPanel();
+}
+
+const fmtDur = s => {
+  s = Math.max(0, Math.round(s));
+  const h = Math.floor(s/3600), m = Math.floor(s%3600/60), sec = s%60;
+  return h ? `${h}h ${m}m` : m ? `${m}m ${String(sec).padStart(2,'0')}s` : `${sec}s`;
+};
+
+function meter(label, val, text, warn=70, crit=90){
+  const cls = val==null ? '' : val>=crit ? 'crit' : val>=warn ? 'warn' : '';
+  return `<div class="meter ${cls}">
+    <div class="mlabel"><span>${label}</span><b>${text}</b></div>
+    <div class="mtrack"><i style="width:${val??0}%"></i></div></div>`;
+}
+
+function renderSys(){
+  const s = state.sys || {};
+  const memPct = s.mem_total ? 100*s.mem_used/s.mem_total : null;
+  const gb = mb => (mb/1024).toFixed(0);
+  $('#sysbar').innerHTML =
+    meter('cpu', s.cpu, s.cpu!=null ? s.cpu.toFixed(0)+'%' : '—') +
+    meter('ram', memPct, s.mem_total ? `${gb(s.mem_used)}/${gb(s.mem_total)}G` : '—', 80, 93) +
+    meter('ssd', null, s.disk_free ? (s.disk_free/1e9).toFixed(0)+'G libres' : '—');
+}
+
+function renderTools(){
+  const t = state.tools, key = JSON.stringify(t);
+  if(key === lastToolsKey) return; lastToolsKey = key;
+  $('#tools').innerHTML = [
+    ['Brush', t.brush], ['Object Capture', t.object_capture], ['COLMAP', t.colmap], ['SHARP', t.sharp]
+  ].map(([n,on]) =>
+    `<div class="chip ${on?'on':'off'}"><span class="dot"></span>${n}${on?'':' · falta'}</div>`
+  ).join('');
+}
+
+function renderProjects(){
+  const key = JSON.stringify([state.projects.map(p=>[p.name,p.photos.length,p.results.length]), sel]);
+  if(key === lastProjKey) return; lastProjKey = key;
+  const el = $('#projlist');
+  el.innerHTML = state.projects.map(p => `
+    <div class="proj ${sel===p.name?'sel':''}" data-p="${p.name}"
+         onclick="sel='${p.name}';renderProjects();renderPanel()">
+      <div class="pname">${p.name}</div>
+      <div class="pmeta">${p.photos.length} fotos · ${p.results.length} modelos</div>
+      ${p.name.startsWith('demo-')?'<div class="demo">▸ demo incluida</div>':''}
+    </div>`).join('') || '<div style="color:var(--faint);padding:8px 4px">— sin proyectos —</div>';
+  el.querySelectorAll('.proj').forEach(bindDrop);
+}
+
+function proj(){ return state.projects.find(p => p.name === sel); }
+
+function renderPanel(){
+  const p = proj();
+  const myJobs = p ? state.jobs.filter(j => j.project === p.name) : [];
+  // clave SOLO estructural: los campos vivos (%, ⏱, log) se parchean in situ
+  // con patchJobs() sin redibujar el panel, para que no parpadee
+  const key = JSON.stringify([sel, p && p.name, p && p.photos.length, p && p.videos,
+    p && p.results.map(r => r.name + (r.job ? r.job.num : '')),
+    myJobs.map(j => j.id + j.status), uploading && uploading.done, state.tools.colmap]);
+  if(key === lastPanelKey){ patchJobs(myJobs); return; }
+  lastPanelKey = key;
+  if(document.activeElement && ['SELECT','INPUT'].includes(document.activeElement.tagName)
+     && document.activeElement.id !== 'npName') return;
+
+  if(!p){
+    $('#panel').innerHTML = `<div class="empty">
+      <div class="big">[ SIN PROYECTO ]</div>
+      <p>elige un proyecto demo, o crea uno y arrastra tus fotos<br>para reconstruirlas en 3D — pulsa <b>?</b> para la guía</p></div>`;
+    return;
+  }
+  const runningOC = myJobs.some(j => j.status === 'running' && j.engine === 'oc');
+  const runningBrush = myJobs.some(j => j.status === 'running' && j.engine === 'brush');
+  const runningSharp = myJobs.some(j => j.status === 'running' && j.engine === 'sharp');
+  const runningFrames = myJobs.some(j => j.status === 'running' && j.engine === 'frames');
+  const up = uploading ? `<span class="prog">subiendo ${uploading.done}/${uploading.total}…</span>` : '';
+
+  $('#panel').innerHTML = `<div class="wrap">
+    <div class="ptitle" style="display:flex;align-items:baseline;gap:14px">
+      <span>${p.name}<small>captures/${p.name}/photos</small></span>
+      <button class="ghost" style="margin-left:auto" onclick="openGallery()">🖼 galería (${p.photos.length})</button>
+    </div>
+
+    <div class="drop" id="drop" onclick="pickFiles()">
+      <span class="cnt">${p.photos.length}</span>
+      fotos — <b>arrastra aquí tus fotos o un vídeo</b> o haz clic para elegir ${up}
+      <div style="font-size:10px;margin-top:4px">fotos: jpg · png · heic · tiff · RAW (cr3/cr2/arw/nef…) — vídeo: mp4 · mov · m4v (se extraen fotogramas)</div>
+    </div>
+
+    ${p.videos && p.videos.length ? `<div class="vidbox">
+      <span class="vlab">🎞 vídeo → fotos</span>
+      ${p.videos.map(v=>`
+        <div class="vidrow">
+          <span class="vname">${v}</span>
+          <input type="number" id="vf-${btoa(v).replace(/[^a-zA-Z0-9]/g,'')}" value="80" min="10" max="500" step="10" style="width:70px"> fotogramas
+          <button class="ghost" onclick="runFrames('${v}','vf-${btoa(v).replace(/[^a-zA-Z0-9]/g,'')}')" ${runningFrames?'disabled':''}>▶ extraer</button>
+        </div>`).join('')}
+      <div style="font-size:10px;color:var(--dim)">consejo: graba despacio y en 4K; 60–150 fotogramas suele ser lo óptimo</div>
+    </div>`:''}
+
+    <div class="runners">
+      <div class="runner" data-num="01">
+        <h3>Object Capture → malla</h3>
+        <p>Malla texturizada (.usdz / .obj) con fotogrametría nativa de Apple. Ideal para objetos.</p>
+        <div class="row">
+          <select id="ocDetail" onchange="document.getElementById('ocCustom').style.display=this.value==='custom'?'flex':'none'">
+            <option value="preview">preview (rápido)</option>
+            <option value="reduced">reduced</option>
+            <option value="medium">medium</option>
+            <option value="full" selected>full (calidad)</option>
+            <option value="raw">raw</option>
+            <option value="custom">custom…</option>
+          </select>
+          <select id="ocFmt"><option value="usdz">.usdz</option><option value="obj">.obj</option></select>
+          <button onclick="runOC()" ${p.photos.length<3||runningOC?'disabled':''}>▶ Generar</button>
+        </div>
+        <div class="row" style="font-size:11px">
+          <select id="ocOrdering" title="sequential: fotos en orden de captura (vídeo/plato giratorio) — acelera">
+            <option value="unordered">fotos desordenadas</option>
+            <option value="sequential">fotos en secuencia</option>
+          </select>
+          <select id="ocSensitivity" title="alta: objetos lisos o con poca textura — más lento">
+            <option value="normal">sensibilidad normal</option>
+            <option value="high">sensibilidad alta</option>
+          </select>
+          <select id="ocMasking" title="separa el objeto del fondo automáticamente; desactívalo para escenas/áreas">
+            <option value="on">enmascarar fondo</option>
+            <option value="off">sin máscara (escena)</option>
+          </select>
+        </div>
+        <div class="row" id="ocCustom" style="display:none; font-size:11px">
+          <input type="number" id="ocPolys" placeholder="máx. polígonos" min="1000" step="1000" style="width:120px" title="límite de triángulos de la malla (vacío = sin límite)">
+          <select id="ocTexSize" title="resolución máxima de las texturas">
+            <option value="">textura auto</option>
+            <option value="1024">1K</option><option value="2048">2K</option>
+            <option value="4096" selected>4K</option><option value="8192">8K</option>
+            <option value="16384">16K</option>
+          </select>
+          <select id="ocTexMaps" title="qué mapas de textura generar">
+            <option value="diffuse,normal,ao">difusa+normal+AO</option>
+            <option value="diffuse">solo difusa</option>
+            <option value="diffuse,normal,roughness,displacement,ao">todos los mapas</option>
+          </select>
+        </div>
+      </div>
+      <div class="runner" data-num="02">
+        <h3>Brush → splats</h3>
+        <p>Escena navegable por Gaussian Splatting (.ply). Poses con COLMAP + entrenamiento Metal.</p>
+        <div class="row">
+          <input type="number" id="brSteps" value="30000" min="500" step="500" style="width:90px"> pasos
+          <button onclick="runBrush()" ${p.photos.length<10||runningBrush||!state.tools.colmap?'disabled':''}>▶ Entrenar</button>
+        </div>
+        ${!state.tools.colmap?'<div class="warn">COLMAP no disponible aún</div>':''}
+      </div>
+      <div class="runner" data-num="03">
+        <h3>SHARP → splat de 1 foto</h3>
+        <p>IA de Apple: splat instantáneo desde una sola foto. Vistas cercanas foto-realistas; no es 360°.</p>
+        <div class="row">
+          ${sharpSel(p) ? `<img class="sharpthumb" src="/api/thumb?size=320&path=${encodeURIComponent(`captures/${p.name}/photos/${sharpSel(p)}`)}"
+              title="${sharpSel(p)}" onclick="openGallery(true)">` : ''}
+          <div style="display:flex;flex-direction:column;gap:6px">
+            <button class="ghost" onclick="openGallery(true)">🖼 elegir foto…</button>
+            <button onclick="runSharp()" ${!p.photos.length||runningSharp||!state.tools.sharp?'disabled':''}>▶ Generar</button>
+          </div>
+        </div>
+        ${!state.tools.sharp?'<div class="warn">SHARP no instalado</div>':''}
+      </div>
+    </div>
+
+    ${myJobs.length?`<h2 class="sec">Trabajos</h2><div class="jobs">${myJobs.map(jobHtml).join('')}</div>`:''}
+
+    ${p.results.length?`<h2 class="sec">Modelos generados</h2><div class="results">${p.results.map(r=>`
+      <div class="res"><span class="kind">${r.kind}</span>
+        <span class="rname">${r.name}</span>
+        ${r.job?`<button class="ghost" title="${r.job.title}" onclick="gotoJob(${r.job.num})">#${r.job.num}</button>`:''}
+        <span class="rsize">${fmtSize(r.size)}</span>
+        <button class="view3d" onclick="view3d('${r.path}','${r.name}','${r.kind}')">◉ ver 3D</button>
+        <button class="ghost" onclick="openPath('${r.path}','quicklook')">vista previa</button>
+        ${r.kind==='ply'?`<button class="ghost" onclick="openPath('${r.path}','brush')">abrir en brush</button>`:''}
+        <button class="ghost" onclick="openPath('${r.path}','reveal')">finder</button>
+      </div>`).join('')}</div>`:''}
+  </div>`;
+  bindDrop($('#drop'));
+  patchJobs(myJobs);
+  document.querySelectorAll('.console').forEach(c => c.scrollTop = c.scrollHeight);
+}
+
+function jobDyn(j){
+  const pct = j.progress;
+  const elapsed = (j.finished || state.now || Date.now()/1000) - j.started;
+  // ETA solo si el progreso se ha movido en el último minuto (si no, es humo)
+  const etaFresh = j.eta!=null && j.progress_at && (state.now - j.progress_at) < 60;
+  return `${j.stage||''}${pct!=null?' · '+Math.round(pct)+'%':''} · ⏱ ${fmtDur(elapsed)}`
+    + (j.status==='running' && etaFresh ? ` · ≈${fmtDur(j.eta)} restantes` : '');
+}
+
+// Actualiza en el DOM solo los campos que cambian (sin redibujar el panel)
+function patchJobs(jobs){
+  for(const j of jobs){
+    const st = document.getElementById('stage-'+j.num);
+    if(st){
+      const txt = jobDyn(j);
+      if(st.textContent !== txt) st.textContent = txt;
+    }
+    const bar = document.getElementById('bar-'+j.num);
+    if(bar){
+      bar.classList.toggle('indet', j.status==='running' && j.progress==null);
+      const i = bar.querySelector('i');
+      if(i) i.style.width = (j.progress ?? 30) + '%';
+    }
+    const con = document.getElementById('con-'+j.num);
+    if(con){
+      const html = j.log.slice(-14).map((l,i,a) =>
+        `<div class="${i===a.length-1?'last':''}">${l.replace(/</g,'&lt;')}</div>`).join('');
+      if(con.innerHTML !== html){ con.innerHTML = html; con.scrollTop = con.scrollHeight; }
+    }
+  }
+}
+
+function jobHtml(j){
+  // esqueleto estático: los campos vivos (stage/bar/console) los rellena patchJobs()
+  return `<div class="job" id="job-${j.num}">
+    <div class="jhead">
+      <span class="jtitle"><b style="color:var(--amber)">#${j.num}</b> · ${j.title}</span>
+      <span class="status ${j.status}">${{running:'en curso',done:'completado',error:'error',stopped:'detenido'}[j.status]}</span>
+      <span class="stage" id="stage-${j.num}"></span>
+      ${j.status==='running'?`<button class="ghost" style="margin-left:auto;border-color:var(--red);color:var(--red)" onclick="stopJob('${j.id}')">■ detener</button>`:''}
+    </div>
+    ${j.status==='running'||j.progress!=null?`<div class="bar" id="bar-${j.num}"><i></i></div>`:''}
+    <div class="console" id="con-${j.num}"></div>
+  </div>`;
+}
+
+/* ---------- acciones ---------- */
+async function loadDemo(kind){
+  const btns = document.querySelectorAll('.preset');
+  btns.forEach(b => b.disabled = true);
+  try{
+    const r = await api('/api/demo',{method:'POST',body:JSON.stringify({kind})});
+    if(r.error){ alert(r.error); return; }
+    sel = r.name;
+    await refresh();
+  } finally { btns.forEach(b => b.disabled = false); }
+}
+
+async function createProject(){
+  const name = $('#npName').value.trim();
+  if(!name) return;
+  const r = await api('/api/project',{method:'POST',body:JSON.stringify({name})});
+  if(r.error){ alert(r.error); return; }
+  $('#npName').value = ''; sel = r.name;
+  await refresh();
+}
+async function runOC(){
+  const body = {
+    project: sel,
+    detail: $('#ocDetail').value,
+    format: $('#ocFmt').value,
+    ordering: $('#ocOrdering').value,
+    sensitivity: $('#ocSensitivity').value,
+    masking: $('#ocMasking').value,
+  };
+  if(body.detail === 'custom'){
+    if($('#ocPolys').value) body.maxPolygons = +$('#ocPolys').value;
+    if($('#ocTexSize').value) body.textureSize = +$('#ocTexSize').value;
+    body.textureMaps = $('#ocTexMaps').value;
+  }
+  const r = await api('/api/run/photogrammetry',{method:'POST',body:JSON.stringify(body)});
+  if(r.error) alert(r.error);
+  refresh();
+}
+async function runSharp(){
+  const p = proj(); if(!p || !p.photos.length) return;
+  const r = await api('/api/run/sharp',{method:'POST',body:JSON.stringify({
+    project:sel, photo:sharpSel(p) })});
+  if(r.error) alert(r.error);
+  refresh();
+}
+async function runBrush(){
+  await api('/api/run/brush',{method:'POST',body:JSON.stringify({
+    project:sel, steps:+$('#brSteps').value })});
+  refresh();
+}
+async function openPath(path,mode){
+  await api('/api/open',{method:'POST',body:JSON.stringify({path,mode})});
+}
+async function stopJob(id){
+  await api('/api/stop',{method:'POST',body:JSON.stringify({job:id})});
+  refresh();
+}
+async function view3d(path,name,kind){
+  Viewer3D.openLoading(name);
+  try{
+    const r = await api('/api/viewerprep',{method:'POST',body:JSON.stringify({path})});
+    if(r.error) throw new Error(r.error);
+    if(r.kind === 'ply') await Viewer3D.openSplat(r.url, name, path, r.pref);
+    else await Viewer3D.openMesh(r.url, name, path, r.pref);
+  }catch(e){ Viewer3D.showError(e.message || String(e)); }
+}
+
+/* ---------- subida ---------- */
+async function uploadFiles(files, project){
+  const list = [...files].filter(f =>
+    /\.(jpe?g|png|heic|heif|tiff?|dng|bmp|cr3|cr2|arw|nef|raf|orf|rw2|mp4|mov|m4v|avi|mkv|webm)$/i.test(f.name));
+  if(!list.length) return;
+  uploading = {done:0, total:list.length}; lastPanelKey=''; renderPanel();
+  for(const f of list){
+    const r = await fetch(`/api/upload?project=${encodeURIComponent(project)}&name=${encodeURIComponent(f.name)}`,
+      {method:'PUT', body:f}).then(x=>x.json()).catch(()=>({}));
+    if(r.error) alert(`${f.name}: ${r.error}`);
+    uploading.done++; if(uploading.done % 3 === 0){ lastPanelKey=''; renderPanel(); }
+  }
+  uploading = null;
+  await refresh();
+}
+function pickFiles(){
+  const inp = document.createElement('input');
+  inp.type = 'file'; inp.multiple = true;
+  inp.accept = 'image/*,video/*,.heic,.heif,.dng,.tif,.tiff,.cr3,.cr2,.arw,.nef,.raf,.orf,.rw2,.mp4,.mov,.m4v';
+  inp.onchange = () => uploadFiles(inp.files, sel);
+  inp.click();
+}
+async function runFrames(video, inputId){
+  const count = +document.getElementById(inputId).value || 80;
+  const r = await api('/api/run/frames',{method:'POST',body:JSON.stringify({
+    project:sel, video, count })});
+  if(r.error) alert(r.error);
+  refresh();
+}
+function bindDrop(el){
+  if(!el) return;
+  el.addEventListener('dragover', e => { e.preventDefault(); el.classList.add(el.id==='drop'?'over':'drag'); });
+  el.addEventListener('dragleave', () => el.classList.remove('over','drag'));
+  el.addEventListener('drop', e => {
+    e.preventDefault(); el.classList.remove('over','drag');
+    const target = el.dataset.p || sel;
+    if(target) uploadFiles(e.dataTransfer.files, target);
+  });
+}
+
+/* ---------- galería ---------- */
+function openGallery(picking=false){
+  const p = proj(); if(!p) return;
+  galleryPicking = picking;
+  $('#gtitle').textContent = picking
+    ? `elige la foto para SHARP — clic en una miniatura`
+    : `${p.name} — ${p.photos.length} fotos`;
+  $('#ggrid').innerHTML = p.photos.map(name => {
+    const rel = `captures/${p.name}/photos/${name}`;
+    const marked = picking && name === sharpSel(p);
+    return `<figure ${marked?'style="border-color:var(--amber)"':''}
+      onclick="${picking?`pickSharpPhoto('${name}')`:`bigPhoto('${rel}')`}">
+      <img loading="lazy" src="/api/thumb?size=320&path=${encodeURIComponent(rel)}" alt="${name}">
+      <figcaption>${name}</figcaption></figure>`;
+  }).join('') || '<div style="color:var(--faint)">— sin fotos —</div>';
+  $('#gallery').classList.add('open');
+}
+function pickSharpPhoto(name){
+  sharpPick[sel] = name;
+  closeGallery();
+  lastPanelKey = '';
+  renderPanel();
+}
+function bigPhoto(rel){
+  $('#gbigimg').src = `/api/thumb?size=1800&path=${encodeURIComponent(rel)}`;
+  $('#gbig').classList.add('open');
+}
+function closeGallery(){ $('#gallery').classList.remove('open'); $('#gbig').classList.remove('open'); }
+
+function gotoJob(num){
+  const el = document.getElementById('job-' + num);
+  if(!el){ alert('Ese trabajo es de una sesión anterior del servidor (los modelos se conservan, el log no).'); return; }
+  el.scrollIntoView({behavior:'smooth', block:'center'});
+  el.style.transition = 'box-shadow .3s';
+  el.style.boxShadow = '0 0 0 2px var(--amber)';
+  setTimeout(() => el.style.boxShadow = '', 1600);
+}
+
+/* ---------- ayuda ---------- */
+function toggleHelp(open){ $('#help').classList.toggle('open', open); }
+
+document.addEventListener('keydown', e => {
+  // con pointer-lock activo (vuelo), ESC solo suelta el ratón
+  if(e.key === 'Escape' && !document.pointerLockElement){
+    if($('#gbig').classList.contains('open')){ $('#gbig').classList.remove('open'); return; }
+    if($('#gallery').classList.contains('open')){ closeGallery(); return; }
+    toggleHelp(false); Viewer3D.close();
+  }
+});
+$('#npName').addEventListener('keydown', e => { if(e.key==='Enter') createProject(); });
+document.addEventListener('dragover', e => e.preventDefault());
+document.addEventListener('drop', e => e.preventDefault());
+
+refresh();
+setInterval(refresh, 1500);
+</script>
+
+<script type="module">
+import * as THREE from 'three';
+import {OrbitControls} from 'three/addons/controls/OrbitControls.js';
+import {OBJLoader} from 'three/addons/loaders/OBJLoader.js';
+import {MTLLoader} from 'three/addons/loaders/MTLLoader.js';
+
+const stage = document.getElementById('vstage');
+const overlay = document.getElementById('viewer');
+const msg = document.getElementById('vmsg');
+const vtitle = document.getElementById('vtitle');
+
+let renderer = null, raf = 0, splatViewer = null, controls = null, fly = null;
+let meshRoot = null;
+let camera = null, rootGroup = null, splatScene0 = null, gsRef = null;
+let modelPath = null, rotDeg = [0,0,0], pickMode = false, saveTimer = 0;
+
+/* --- orientación + centro de rotación persistentes --- */
+function setRotUI(){
+  ['X','Y','Z'].forEach((a,i) => {
+    const s = document.getElementById('rot'+a);
+    if(s){ s.value = rotDeg[i]; document.getElementById('rot'+a+'v').textContent = Math.round(rotDeg[i])+'°'; }
+  });
+}
+function applyRotation(){
+  const eu = new THREE.Euler(
+    rotDeg[0]*Math.PI/180, rotDeg[1]*Math.PI/180, rotDeg[2]*Math.PI/180, 'XYZ');
+  if(rootGroup) rootGroup.rotation.copy(eu);
+  if(splatScene0) splatScene0.quaternion.setFromEuler(eu);
+}
+function scheduleSave(){
+  if(!modelPath) return;
+  clearTimeout(saveTimer);
+  saveTimer = setTimeout(async () => {
+    await fetch('/api/viewpref',{method:'POST',body:JSON.stringify({
+      path: modelPath, rot: rotDeg })});
+    const tag = document.getElementById('savedTag');
+    tag.style.opacity = 1;
+    setTimeout(() => tag.style.opacity = 0, 1400);
+  }, 700);
+}
+function applyPref(pref){
+  rotDeg = (pref && pref.rot) ? pref.rot.slice(0,3) : [0,0,0];
+  setRotUI();
+  applyRotation();
+}
+['X','Y','Z'].forEach((a,i) => {
+  document.getElementById('rot'+a).addEventListener('input', e => {
+    rotDeg[i] = +e.target.value;
+    document.getElementById('rot'+a+'v').textContent = Math.round(rotDeg[i])+'°';
+    applyRotation();
+    scheduleSave();
+  });
+});
+
+const clayMat = () => new THREE.MeshStandardMaterial({color:0xb9c4cc, roughness:.85, metalness:.05});
+const wireMat = () => new THREE.MeshBasicMaterial({color:0x6ecbdc, wireframe:true});
+
+/* Vuelo estilo Unity: mantener botón derecho → mirar con el ratón,
+   WASD mueve, Q/E baja/sube, Shift = turbo. */
+function makeFly(camera, dom, getControls){
+  const keys = new Set();
+  let active = false;
+  const state = {
+    ctx: e => e.preventDefault(),
+    down: e => {
+      if(e.button !== 2) return;
+      active = true;
+      getControls()?.set?.(false);
+      dom.requestPointerLock?.();
+    },
+    up: e => {
+      if(e.button !== 2) return;
+      active = false;
+      document.exitPointerLock?.();
+      // recoloca el objetivo de la órbita delante de la cámara
+      const c = getControls()?.orbit;
+      if(c){
+        const fwd = new THREE.Vector3(0,0,-1).applyQuaternion(camera.quaternion);
+        const d = Math.max(c.target.distanceTo(camera.position), 0.5);
+        c.target.copy(camera.position).addScaledVector(fwd, d);
+      }
+      getControls()?.set?.(true);
+    },
+    move: e => {
+      if(!active) return;
+      // con la cámara "boca abajo" (splats COLMAP, up = -Y) el giro en
+      // coordenadas de mundo se ve invertido en pantalla: compensar signo
+      const s = camera.up.y < 0 ? -1 : 1;
+      const eu = new THREE.Euler(0,0,0,'YXZ');
+      eu.setFromQuaternion(camera.quaternion);
+      eu.y -= (e.movementX || 0) * 0.0022 * s;
+      eu.x -= (e.movementY || 0) * 0.0022 * s;
+      eu.x = Math.max(-1.55, Math.min(1.55, eu.x));
+      camera.quaternion.setFromEuler(eu);
+    },
+    key: e => {
+      if(e.type === 'keydown') keys.add(e.code); else keys.delete(e.code);
+      if(active && ['KeyW','KeyA','KeyS','KeyD','KeyQ','KeyE','Space'].includes(e.code))
+        e.preventDefault();
+    },
+  };
+  dom.addEventListener('contextmenu', state.ctx);
+  dom.addEventListener('mousedown', state.down);
+  addEventListener('mouseup', state.up);
+  addEventListener('mousemove', state.move);
+  addEventListener('keydown', state.key);
+  addEventListener('keyup', state.key);
+  return {
+    get flying(){ return active; },
+    update(dt, speed){
+      if(!active) return;
+      const sp = speed * ((keys.has('ShiftLeft')||keys.has('ShiftRight')) ? 3.5 : 1) * dt;
+      const dir = new THREE.Vector3();
+      if(keys.has('KeyW')) dir.z -= 1;
+      if(keys.has('KeyS')) dir.z += 1;
+      if(keys.has('KeyA')) dir.x -= 1;
+      if(keys.has('KeyD')) dir.x += 1;
+      if(keys.has('KeyE')||keys.has('Space')) dir.y += 1;
+      if(keys.has('KeyQ')) dir.y -= 1;
+      if(dir.lengthSq()){
+        dir.normalize().multiplyScalar(sp);
+        camera.position.add(dir.applyQuaternion(camera.quaternion));
+      }
+    },
+    dispose(){
+      dom.removeEventListener('contextmenu', state.ctx);
+      dom.removeEventListener('mousedown', state.down);
+      removeEventListener('mouseup', state.up);
+      removeEventListener('mousemove', state.move);
+      removeEventListener('keydown', state.key);
+      removeEventListener('keyup', state.key);
+      document.exitPointerLock?.();
+    },
+  };
+}
+
+async function teardown(){
+  cancelAnimationFrame(raf);
+  meshRoot = null; rootGroup = null; splatScene0 = null;
+  camera = null; modelPath = null;
+  rotDeg = [0,0,0]; setRotUI();
+  clearTimeout(saveTimer);
+  document.getElementById('vmodes').style.display = 'none';
+  if(fly){ fly.dispose(); fly = null; }
+  if(controls){ controls.dispose(); controls = null; }
+  if(splatViewer){ try{ await splatViewer.dispose(); }catch(e){} splatViewer = null; }
+  if(renderer){ renderer.dispose(); renderer.domElement.remove(); renderer = null; }
+  stage.querySelectorAll('canvas, .gsplat, div:not(#vmsg)').forEach(n => n.remove());
+  msg.textContent = ''; msg.classList.remove('err');
+}
+
+const Viewer3D = {
+  openLoading(title){
+    vtitle.textContent = title;
+    overlay.classList.add('open');
+    msg.textContent = 'cargando…'; msg.classList.remove('err');
+  },
+  showError(text){
+    msg.textContent = 'error: ' + text; msg.classList.add('err');
+  },
+  async close(){
+    if(!overlay.classList.contains('open')) return;
+    overlay.classList.remove('open');
+    await teardown();
+  },
+
+  level(){
+    rotDeg = [0,0,0];
+    setRotUI();
+    applyRotation();
+    scheduleSave();
+  },
+
+  setMode(mode){
+    if(!meshRoot) return;
+    meshRoot.traverse(n => {
+      if(!n.isMesh) return;
+      n.material = mode === 'tex' ? n.userData.origMat
+                 : mode === 'clay' ? clayMat() : wireMat();
+    });
+    document.querySelectorAll('.vmode').forEach(b =>
+      b.classList.toggle('on', b.dataset.mode === mode));
+  },
+
+  async openMesh(url, title, path, pref){
+    await teardown();
+    modelPath = path || null;
+    msg.textContent = 'cargando malla…';
+    const w = stage.clientWidth, h = stage.clientHeight;
+    const scene = new THREE.Scene();
+    scene.background = new THREE.Color(0x0a0d10);
+    camera = new THREE.PerspectiveCamera(50, w/h, 0.01, 1000);
+    renderer = new THREE.WebGLRenderer({antialias:true});
+    renderer.setSize(w, h);
+    renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+    stage.appendChild(renderer.domElement);
+
+    scene.add(new THREE.HemisphereLight(0xdfe8ee, 0x24303a, 1.15));
+    const dir = new THREE.DirectionalLight(0xffffff, 1.6);
+    dir.position.set(3, 5, 2); scene.add(dir);
+    const dir2 = new THREE.DirectionalLight(0x9ab8c8, 0.5);
+    dir2.position.set(-3, -2, -3); scene.add(dir2);
+
+    // intenta cargar el .mtl homónimo; si no existe, material neutro
+    const objLoader = new OBJLoader();
+    const mtlUrl = url.replace(/\.obj$/i, '.mtl');
+    try{
+      const mtlRes = await fetch(mtlUrl);
+      if(mtlRes.ok){
+        const mtl = new MTLLoader();
+        mtl.setResourcePath(url.substring(0, url.lastIndexOf('/')+1));
+        const materials = mtl.parse(await mtlRes.text(), '');
+        materials.preload();
+        objLoader.setMaterials(materials);
+      }
+    }catch(e){}
+
+    const obj = await objLoader.loadAsync(url);
+    // Normaliza materiales: los .mtl de ModelIO traen valores que MTLLoader
+    // interpreta mal (colores oscuros/rojizos). Conservamos solo la textura.
+    obj.traverse(n => {
+      if(!n.isMesh) return;
+      const mats = (Array.isArray(n.material) ? n.material : [n.material]).map(m => {
+        const map = (m && m.map) || null;
+        if(map) map.colorSpace = THREE.SRGBColorSpace;
+        return map
+          ? new THREE.MeshStandardMaterial({map, roughness:.9, metalness:0})
+          : new THREE.MeshStandardMaterial({color:0xb9c4cc, roughness:.85, metalness:.05});
+      });
+      n.material = mats.length === 1 ? mats[0] : mats;
+      n.userData.origMat = n.material;   // para los modos textura/clay/wireframe
+    });
+    meshRoot = obj;
+    document.getElementById('vmodes').style.display = 'flex';
+    Viewer3D.setMode('tex');
+    const box = new THREE.Box3().setFromObject(obj);
+    const size = box.getSize(new THREE.Vector3()).length() || 1;
+    const center = box.getCenter(new THREE.Vector3());
+    obj.position.sub(center);
+    rootGroup = new THREE.Group();   // la inclinación se aplica al grupo
+    rootGroup.add(obj);
+    scene.add(rootGroup);
+
+    const grid = new THREE.GridHelper(size*2, 20, 0x24303a, 0x151c23);
+    grid.position.y = box.min.y - center.y;
+    scene.add(grid);
+
+    camera.position.set(size*.55, size*.35, size*.75);
+    camera.near = size/200; camera.far = size*20;
+    camera.updateProjectionMatrix();
+    controls = new OrbitControls(camera, renderer.domElement);
+    controls.enableDamping = true;
+    controls.mouseButtons.RIGHT = null;   // el botón derecho es para volar
+    fly = makeFly(camera, renderer.domElement,
+      () => ({orbit: controls, set: v => { if(controls) controls.enabled = v; }}));
+    applyPref(pref);
+
+    msg.textContent = '';
+    let t0 = performance.now();
+    const loop = () => {
+      raf = requestAnimationFrame(loop);
+      const t = performance.now(), dt = Math.min((t-t0)/1000, .1); t0 = t;
+      fly?.update(dt, size*.55);
+      if(controls?.enabled) controls.update();
+      renderer.render(scene, camera);
+    };
+    loop();
+    const onResize = () => {
+      if(!renderer) { removeEventListener('resize', onResize); return; }
+      const w = stage.clientWidth, h = stage.clientHeight;
+      camera.aspect = w/h; camera.updateProjectionMatrix();
+      renderer.setSize(w, h);
+    };
+    addEventListener('resize', onResize);
+  },
+
+  async openSplat(url, title, path, pref){
+    await teardown();
+    modelPath = path || null;
+    msg.textContent = 'cargando splats… (puede tardar unos segundos)';
+    const GS = await import('@mkkellogg/gaussian-splats-3d');
+    gsRef = GS;
+    const w = stage.clientWidth, h = stage.clientHeight;
+    camera = new THREE.PerspectiveCamera(60, w/h, 0.05, 500);
+    camera.position.set(0, 0, -3);
+    camera.up.set(0, -1, 0);
+    camera.lookAt(0, 0, 0);
+    renderer = new THREE.WebGLRenderer({antialias:false});
+    renderer.setSize(w, h);
+    renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+    stage.appendChild(renderer.domElement);
+
+    splatViewer = new GS.Viewer({
+      renderer, camera,
+      selfDrivenMode: false,
+      useBuiltInControls: false,
+      sharedMemoryForWorkers: false,
+      sphericalHarmonicsDegree: 0,
+      dynamicScene: true,   // permite girar la escena (control de inclinación)
+    });
+    await splatViewer.addSplatScene(url, {
+      format: GS.SceneFormat.Ply,
+      showLoadingUI: false,
+      progressiveLoad: false,
+    });
+    try{ splatScene0 = splatViewer.getSplatScene(0); }catch(e){ splatScene0 = null; }
+
+    controls = new OrbitControls(camera, renderer.domElement);
+    controls.enableDamping = true;
+    controls.target.set(0, 0, 0);
+    controls.mouseButtons.RIGHT = null;   // el botón derecho es para volar
+    fly = makeFly(camera, renderer.domElement,
+      () => ({orbit: controls, set: v => { if(controls) controls.enabled = v; }}));
+    applyPref(pref);
+
+    msg.textContent = '';
+    let t0 = performance.now();
+    const loop = () => {
+      raf = requestAnimationFrame(loop);
+      const t = performance.now(), dt = Math.min((t-t0)/1000, .1); t0 = t;
+      fly?.update(dt, 2.2);
+      if(controls?.enabled) controls.update();
+      splatViewer.update();
+      splatViewer.render();
+    };
+    loop();
+    const onResize = () => {
+      if(!renderer) { removeEventListener('resize', onResize); return; }
+      const w = stage.clientWidth, h = stage.clientHeight;
+      camera.aspect = w/h; camera.updateProjectionMatrix();
+      renderer.setSize(w, h);
+    };
+    addEventListener('resize', onResize);
+  },
+};
+window.Viewer3D = Viewer3D;
+</script>
+</body>
+</html>

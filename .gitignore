@@ -1,0 +1,20 @@
+# datos de usuario: fotos, vídeos y modelos generados
+captures/
+datasets/
+demos/
+
+# binarios y entornos pesados (ver README para instalarlos)
+brush/
+sharp/
+photogrammetry-cli/.build/
+
+# logs y basura
+webapp/server.log
+*.log
+.DS_Store
+
+# salidas 3D sueltas
+*.usdz
+*.ply
+*.splat
+__pycache__/
